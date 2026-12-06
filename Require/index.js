@@ -1,8 +1,5 @@
 describe("TNS require", function () {
 
-    // The V8-based iOS runtime (@nativescript/ios); the legacy JSC runtime exposes TNSRuntime
-    var isV8iOS = !!global.NSObject && !global.TNSRuntime;
-
     beforeEach(TNSClearOutput);
     afterEach(TNSClearOutput);
 
@@ -187,15 +184,13 @@ describe("TNS require", function () {
         expect(TNSGetOutput()).toBe(expected);
     });
 
-    // In debug builds the v8-ios runtime suppresses module load errors instead of
-    // throwing, to keep the app alive for hot-reload, so these cannot be asserted there.
-    (isV8iOS ? xit : it)("can can catch a syntax error in module", function () {
+    it("can can catch a syntax error in module", function () {
         require("./SyntaxErrorInModule");
         var expected = 'main started SyntaxError main ended';
         expect(TNSGetOutput()).toBe(expected);
     });
 
-    (isV8iOS ? xit : it)("can can catch a runtime error in module", function () {
+    it("can can catch a runtime error in module", function () {
         require("./RuntimeErrorInModule");
         var expected = 'main started ReferenceError main ended';
         expect(TNSGetOutput()).toBe(expected);
@@ -219,7 +214,7 @@ describe("TNS require", function () {
         expect(result.title).toBe(expected);
     });
 
-    xit("require directory with index.json and no package.json", function () {
+    it("require directory with index.json and no package.json", function () {
         var result = require("./DirectoryWithIndexJson");
         var expected = 'string from index.json';
 
@@ -313,19 +308,17 @@ describe("TNS require", function () {
     });
 
     // node_modules tests
-    // The v8-ios runtime does not implement node_modules hierarchy traversal
-    // (apps are expected to be bundled), so these are skipped there.
-    (isV8iOS ? xit : it)('should traverse correctly through node_modules till outer module is found', function () {
+    it('should traverse correctly through node_modules till outer module is found', function () {
         require("./node_modules/FindInOuterNodeModules");
         var expected = 'main started in FindInOuterNodeModules module main ended';
         expect(TNSGetOutput()).toBe(expected);
     });
-    (isV8iOS ? xit : it)('should traverse correctly through any folders till outer module is found', function () {
+    it('should traverse correctly through any folders till outer module is found', function () {
         require("./node_modules/FindsIndexJs");
         var expected = 'main started in FindsIndexJs module main ended';
         expect(TNSGetOutput()).toBe(expected);
     });
-    (isV8iOS ? xit : it)('should traverse correctly through inner node modules first', function () {
+    it('should traverse correctly through inner node modules first', function () {
         require("./node_modules/FindsInnerNodeModulesFirst");
         var expected = 'main started in FindsInnerNodeModulesFirst module main ended';
         expect(TNSGetOutput()).toBe(expected);
@@ -335,7 +328,7 @@ describe("TNS require", function () {
         var expected = 'main started from module folder main ended';
         expect(TNSGetOutput()).toBe(expected);
     });
-    (isV8iOS ? xit : it)('should traverse node_modules and find package.json if present', function () {
+    it('should traverse node_modules and find package.json if present', function () {
         require("./node_modules/FindsPackageJson");
         var expected = 'main started in FindsPackageJson module main ended';
         expect(TNSGetOutput()).toBe(expected);
@@ -346,7 +339,7 @@ describe("TNS require", function () {
         expect(TNSGetOutput()).toBe(expected);
     });
 
-    (isV8iOS ? xit : it)('should check node_modules hierarchy before checking app/tns_modules', function () {
+    it('should check node_modules hierarchy before checking app/tns_modules', function () {
         var actual = require("./node_modules/NodeModulesAndTnsModulesConflict");
         var expected = 'package installed in local node_modules folder';
         expect(actual).toBe(expected);
