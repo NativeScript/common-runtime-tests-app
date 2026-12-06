@@ -4,6 +4,9 @@ describe("TNS Workers", () => {
     // Runtimes that serialize worker messages with the V8 structured clone
     // serializer (Android and @nativescript/ios); the legacy JSC runtime uses JSON
     var isStructuredClone = !global.NSObject || isV8iOS;
+    // Runtimes that load modules through runtime-common (Android and
+    // @nativescript/ios)
+    var isRuntimeCommon = !global.NSObject || isV8iOS;
     let expectedAliveRuntimes = 1; // Main thread's TNSRuntime
     var originalTimeout;
     var DEFAULT_TIMEOUT_BEFORE_ASSERT = 500;
@@ -67,6 +70,51 @@ describe("TNS Workers", () => {
             }
         });
     }
+
+    // Bundlers name a worker as new Worker(new URL("./w.js", import.meta.url)).
+    (isRuntimeCommon ? it : xit)("Should run an entry named by a file: URL from import.meta.url", (done) => {
+        var url = require("./WorkerEntryUrl.mjs").evalWorkerUrl;
+        expect(url.protocol).toBe("file:");
+        var worker = new Worker(url, { type: "module" });
+        worker.onerror = (e) => {
+            worker.terminate();
+            failSpec(done, e.message);
+            return true;
+        };
+        worker.onmessage = (msg) => {
+            expect(msg.data).toBe(42);
+            worker.terminate();
+            done();
+        };
+        worker.postMessage({ eval: "postMessage(42);" });
+    });
+
+    (isRuntimeCommon ? it : xit)("Should run an entry named by a file: URL string without its extension", (done) => {
+        var href = require("./WorkerEntryUrl.mjs").evalWorkerUrl.href.replace(/\.js$/, "");
+        var worker = new Worker(href);
+        worker.onerror = (e) => {
+            worker.terminate();
+            failSpec(done, e.message);
+            return true;
+        };
+        worker.onmessage = (msg) => {
+            expect(msg.data).toBe(42);
+            worker.terminate();
+            done();
+        };
+        worker.postMessage({ eval: "postMessage(42);" });
+    });
+
+    (isRuntimeCommon ? it : xit)("Should throw ERR_INVALID_URL_SCHEME for an entry URL of another scheme", () => {
+        var error;
+        try {
+            new Worker("data:text/javascript,postMessage(1)");
+        } catch (e) {
+            error = e;
+        }
+        expect(error instanceof TypeError).toBe(true);
+        expect(error && error.code).toBe("ERR_INVALID_URL_SCHEME");
+    });
 
     it("Should throw exception when parameter is not a proper string", () => {
         // with object parameter
