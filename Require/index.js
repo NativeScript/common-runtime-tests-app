@@ -350,4 +350,82 @@ describe("TNS require", function () {
         var secondModule = require("./ResolveCanonicalPath/second");
        expect(firstModule).toBe(secondModule);
     });
+
+    // app:///<path below the app root> names an app file everywhere, and
+    // converts to a real path that file APIs take.
+    describe("app: and file: URLs", function () {
+        var isRuntimeCommon = !global.NSObject || (!!global.NSObject && !global.TNSRuntime);
+        var itRc = isRuntimeCommon ? it : xit;
+        var fileURLToPath = isRuntimeCommon ? require("node:url").fileURLToPath : null;
+        var appUrl = "app:///shared/Require/AppUrls/module.js";
+
+        function fileExists(path) {
+            return global.NSObject
+                ? NSFileManager.defaultManager.fileExistsAtPath(path)
+                : new java.io.File(path).exists();
+        }
+
+        function thrown(fn) {
+            try {
+                fn();
+            } catch (e) {
+                return e;
+            }
+            return null;
+        }
+
+        itRc("require takes an app: URL", function () {
+            var module = require("./AppUrls/module");
+            expect(require(appUrl)).toBe(module);
+            expect(require("app:///shared/Require/AppUrls/module")).toBe(module);
+            expect(require("app://localhost/shared/Require/AppUrls/module.js?v=1")).toBe(module);
+        });
+
+        itRc("require takes the runtime's file: spelling of an app file", function () {
+            var module = require("./AppUrls/module");
+            expect(require("file:///app/shared/Require/AppUrls/module.js")).toBe(module);
+            expect(require(require("node:url").pathToFileURL(require.resolve("./AppUrls/module")).href))
+                .toBe(module);
+        });
+
+        itRc("require.resolve of an app: URL is the real path", function () {
+            var path = require.resolve(appUrl);
+            expect(path).toBe(require.resolve("./AppUrls/module"));
+            expect(fileExists(path)).toBe(true);
+        });
+
+        itRc("require of an app: URL with a host names nothing", function () {
+            var error = thrown(function () { require("app://shared/Require/AppUrls/module.js"); });
+            expect(error && error.code).toBe("MODULE_NOT_FOUND");
+        });
+
+        itRc("fileURLToPath gives an app: URL's real path", function () {
+            var path = fileURLToPath(appUrl);
+            expect(path).toBe(require.resolve("./AppUrls/module"));
+            expect(fileExists(path)).toBe(true);
+            expect(fileURLToPath(new URL("module.js", "app:///shared/Require/AppUrls/"))).toBe(path);
+            expect(fileURLToPath("app:///shared/Require/AppUrls/")).toBe(path.slice(0, -"module.js".length));
+            expect(fileURLToPath("app:///shared/Require/AppUrls/module.js?v=1#x")).toBe(path);
+        });
+
+        itRc("fileURLToPath gives the real path of the runtime's file: spelling", function () {
+            expect(fileURLToPath("file:///app/shared/Require/AppUrls/module.js"))
+                .toBe(require.resolve("./AppUrls/module"));
+        });
+
+        itRc("fileURLToPath(import.meta.url) is the module's real path", function () {
+            var path = require("./AppUrls/meta.mjs").path;
+            expect(path).toBe(require.resolve("./AppUrls/meta.mjs"));
+            expect(fileExists(path)).toBe(true);
+        });
+
+        itRc("fileURLToPath refuses an app: URL that names no file", function () {
+            var host = thrown(function () { fileURLToPath("app://shared/x.js"); });
+            expect(host instanceof TypeError).toBe(true);
+            expect(host && host.message).toBe('File URL host must be "localhost" or empty');
+            var opaque = thrown(function () { fileURLToPath("app:x.js"); });
+            expect(opaque instanceof TypeError).toBe(true);
+            expect(opaque && opaque.message).toBe("File URL path must be absolute");
+        });
+    });
 });
