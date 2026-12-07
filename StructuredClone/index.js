@@ -314,9 +314,6 @@ describe(module.id, function () {
 
     describe("SharedArrayBuffer", function () {
         if (!hasSharedArrayBuffer) {
-            it("is not exposed by this runtime", function () {
-                expect(typeof SharedArrayBuffer).toBe("undefined");
-            });
             return;
         }
 

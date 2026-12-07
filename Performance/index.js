@@ -719,35 +719,47 @@ describe("PerformanceObserver", function () {
         performance.mark("filtered");
     });
 
+    // One delivery pass serves every observer in registration order: check
+    // runs once that pass has gone past every observer registered before this
+    // call.
+    function afterDelivery(check) {
+        var finished = false;
+        observing(function () {
+            if (finished) {
+                return;
+            }
+            finished = true;
+            check();
+        }).observe({ entryTypes: ["mark", "measure"] });
+    }
+
     it("Should stay silent when every requested entry type is unsupported", function (done) {
         var calls = 0;
         var observer = observing(function () { calls++; });
 
         observer.observe({ entryTypes: ["resource", "navigation"] });
-        performance.mark("unobserved");
-        performance.measure("unobserved", { start: 0, end: 1 });
-
-        setTimeout(function () {
+        afterDelivery(function () {
             expect(calls).toBe(0);
             done();
-        }, 500);
+        });
+        performance.mark("unobserved");
+        performance.measure("unobserved", { start: 0, end: 1 });
     });
 
     it("Should drain pending entries synchronously with takeRecords", function (done) {
         var calls = 0;
         var observer = observing(function () { calls++; });
         observer.observe({ entryTypes: ["mark"] });
+        afterDelivery(function () {
+            expect(calls).toBe(0);
+            done();
+        });
         performance.mark("taken");
 
         var records = observer.takeRecords();
         expect(records.length).toBe(1);
         expect(records[0].name).toBe("taken");
         expect(observer.takeRecords()).toEqual([]);
-
-        setTimeout(function () {
-            expect(calls).toBe(0);
-            done();
-        }, 500);
     });
 
     it("Should stop delivering after disconnect", function (done) {
@@ -755,15 +767,14 @@ describe("PerformanceObserver", function () {
         var observer = observing(function () { calls++; });
         observer.observe({ entryTypes: ["mark", "measure"] });
         observer.disconnect();
-
-        performance.mark("after-disconnect");
-        performance.measure("after-disconnect", { start: 0, end: 1 });
-
-        setTimeout(function () {
+        afterDelivery(function () {
             expect(calls).toBe(0);
             expect(observer.takeRecords()).toEqual([]);
             done();
-        }, 500);
+        });
+
+        performance.mark("after-disconnect");
+        performance.measure("after-disconnect", { start: 0, end: 1 });
     });
 
     it("Should run every observer in registration order even when one throws", function (done) {
@@ -775,14 +786,13 @@ describe("PerformanceObserver", function () {
                 order.push("second");
                 throw new Error("observer callback failure");
             }).observe({ entryTypes: ["mark"] });
-            observing(function () { order.push("third"); }).observe({ entryTypes: ["mark"] });
-
-            performance.mark("fan-out");
-
-            setTimeout(function () {
+            observing(function () {
+                order.push("third");
                 expect(order).toEqual(["first", "second", "third"]);
                 finish();
-            }, 500);
+            }).observe({ entryTypes: ["mark"] });
+
+            performance.mark("fan-out");
         });
     });
 });
