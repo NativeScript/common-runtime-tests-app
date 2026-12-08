@@ -280,6 +280,7 @@ describe(module.id, function () {
         it("stops delivering when the last message listener goes and resumes when one returns", function (done) {
             var channel = new MessageChannel();
             var got = [];
+            var restored = false;
             var handler = function (event) {
                 got.push(event.data);
                 if (got.length === 1) {
@@ -291,10 +292,16 @@ describe(module.id, function () {
                         channel.port1.postMessage(2);
                         setTimeout(function () {
                             expect(got).toEqual([1]);
+                            if (got.length !== 1) {
+                                closeAll(channel.port1, channel.port2);
+                                done();
+                                return;
+                            }
+                            restored = true;
                             channel.port2.onmessage = handler;
                         }, SETTLE);
                     }, 0);
-                } else {
+                } else if (restored) {
                     expect(got).toEqual([1, 2]);
                     closeAll(channel.port1, channel.port2);
                     done();
@@ -307,6 +314,7 @@ describe(module.id, function () {
         it("stops delivering when the last addEventListener registration is removed", function (done) {
             var channel = new MessageChannel();
             var got = [];
+            var restored = false;
             var handler = function (event) {
                 got.push(event.data);
                 if (got.length === 1) {
@@ -316,10 +324,16 @@ describe(module.id, function () {
                         channel.port1.postMessage(2);
                         setTimeout(function () {
                             expect(got).toEqual([1]);
+                            if (got.length !== 1) {
+                                closeAll(channel.port1, channel.port2);
+                                done();
+                                return;
+                            }
+                            restored = true;
                             channel.port2.addEventListener("message", handler);
                         }, SETTLE);
                     }, 0);
-                } else {
+                } else if (restored) {
                     expect(got).toEqual([1, 2]);
                     closeAll(channel.port1, channel.port2);
                     done();
@@ -440,13 +454,15 @@ describe(module.id, function () {
             var channel = new MessageChannel();
             var got = [];
             channel.port2.onmessage = function (event) { got.push(event.data); };
-            // The sibling's close sentinel is queued behind anything it was sent.
-            channel.port2.addEventListener("close", function () {
-                expect(got).toEqual([]);
-                done();
-            });
             channel.port1.close();
             expect(function () { channel.port1.postMessage("ignored"); }).not.toThrow();
+            // No delivery is ordered after a post on a closed port, so only a
+            // wait can show that none happened.
+            setTimeout(function () {
+                expect(got).toEqual([]);
+                closeAll(channel.port2);
+                done();
+            }, SETTLE);
         });
 
         it("still validates the transfer list on a closed port", function () {
