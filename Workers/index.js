@@ -29,6 +29,16 @@ describe("TNS Workers", () => {
 
     var gC = global.NSObject ? __collect : gc;
 
+    // A worker's messages and error reports reach the parent in the order the
+    // worker produced them, and the worker runs posted tasks in order: once the
+    // sentinel comes back, everything the earlier tasks reported has arrived.
+    var SENTINEL = "__sentinel__";
+    function postSentinel(worker) {
+        worker.postMessage({ eval: "postMessage('" + SENTINEL + "');" });
+    }
+
+    var DUPLICATE_WINDOW = DEFAULT_TIMEOUT_BEFORE_ASSERT / 4;
+
     // A worker error that the parent's handlers leave unhandled is re-reported on
     // the main global scope, where Jasmine's global error handler fails whichever
     // spec is running. Specs that make a worker throw on purpose cancel it on the
@@ -473,12 +483,15 @@ describe("TNS Workers", () => {
         worker.onmessage = (msg) => {
             expect(msg.data).toBe('closed');
             responseCounter++;
+            if (responseCounter === 1) {
+                // A re-entered onclose posts from the same close() on the same
+                // thread, so a duplicate lands right behind the first.
+                setTimeout(() => {
+                    expect(responseCounter).toBe(1);
+                    done();
+                }, DUPLICATE_WINDOW);
+            }
         }
-
-        setTimeout(() => {
-            expect(responseCounter).toBe(1);
-            done();
-        }, DEFAULT_TIMEOUT_BEFORE_ASSERT);
     });
 
     // A scope handler that throws replaces the error it was offered: the parent
@@ -508,15 +521,16 @@ describe("TNS Workers", () => {
 
         var onmessageCounter = 0;
         worker.onmessage = (msg) => {
+            if (msg.data === SENTINEL) {
+                expect(onerrorCounter).toBe(expectedForwards);
+                expect(onmessageCounter).toBe(1);
+                worker.terminate();
+                done();
+                return;
+            }
             onmessageCounter++;
         };
-
-        setTimeout(() => {
-            expect(onerrorCounter).toBe(expectedForwards);
-            expect(onmessageCounter).toBe(1);
-            worker.terminate();
-            done();
-        }, DEFAULT_TIMEOUT_BEFORE_ASSERT);
+        postSentinel(worker);
     });
 
     it("Should not throw errors when accessing native objects and terminating", (done) => {
@@ -525,9 +539,6 @@ describe("TNS Workers", () => {
             return;
         }
         let onerrorCounter = 0;
-        const delay = (ms) => {
-            new Promise((resolve) => setTimeout(resolve, ms));
-        };
         const run = async () => {
             const newWorker = () => {
                 return new Promise((resolve) => {
@@ -554,11 +565,7 @@ describe("TNS Workers", () => {
             };
 
             for (let i = 0; i < 5; i++) {
-                const worker = await newWorker();
-                await delay(50);
-                // worker.terminate();
-                // await delay(90);
-                // worker.terminate();
+                await newWorker();
             }
         };
         run().then(() => {
@@ -615,12 +622,12 @@ describe("TNS Workers", () => {
                 failSpec(done, failure);
             }
         }
-        // the specific worker will post a message if something isn't right
         worker.onmessage = (msg) => {
-            // Worker sends this message when it finishes successfully
             expectedAliveRuntimes--;
-            if (msg.data !== "end") {
-                finish("Exception is thrown in the web worker: " + msg);
+            if (msg.data === "end") {
+                finish();
+            } else {
+                finish("Exception is thrown in the web worker: " + msg.data);
             }
         }
         worker.onerror = (e) => {
@@ -628,29 +635,19 @@ describe("TNS Workers", () => {
             finish("Exception is thrown in the web worker: " + e.message);
             return true;
         }
-
-        setTimeout(() => {
-            finish();
-        }, DEFAULT_TIMEOUT_BEFORE_ASSERT);
-    });
+    }, 60000);
 
     it("Worker instance should not be garbage collected if the worker thread is alive", (done) => {
-        var onmessageCalled = false;
         (function () {
             var w = new Worker("./EvalWorker.js");
             w.postMessage({ eval: "postMessage('pong');" });
             w.onmessage = (msg) => {
-                onmessageCalled = true;
+                w.terminate();
+                done();
             }
         })();
 
         gC();
-
-        setTimeout(() => {
-            expectedAliveRuntimes++; // This nature of this test prevents us from closing the worker (we need not store a reference to it)
-            expect(onmessageCalled).toBe(true);
-            done();
-        }, DEFAULT_TIMEOUT_BEFORE_ASSERT);
     });
 
     it("Test worker should close and not receive messages after close() call", (done) => {
@@ -668,13 +665,16 @@ describe("TNS Workers", () => {
             expect(responseCounter).toBe(0);
             expect(msg.data).toBe("message after close");
             responseCounter++;
+            if (responseCounter === 1) {
+                // The 'pong' task was posted together with the close() task, so
+                // a worker that kept running tasks would answer it right away.
+                setTimeout(() => {
+                    expect(responseCounter).toBe(1);
+                    worker.terminate();
+                    done();
+                }, DUPLICATE_WINDOW);
+            }
         }
-
-        setTimeout(() => {
-            expect(responseCounter).toBe(1);
-            worker.terminate();
-            done();
-        }, DEFAULT_TIMEOUT_BEFORE_ASSERT);
     });
 
     it("Worker should fully shut down after close() without needing terminate()", (done) => {
@@ -746,15 +746,16 @@ describe("TNS Workers", () => {
         }
 
         worker.onmessage = (msg) => {
+            if (msg.data === SENTINEL) {
+                expect(onErrorCalled).toBe(false);
+                expect(onMessageCalled).toBe(true);
+                worker.terminate();
+                done();
+                return;
+            }
             onMessageCalled = true;
         }
-
-        setTimeout(() => {
-            expect(onErrorCalled).toBe(false);
-            expect(onMessageCalled).toBe(true);
-            worker.terminate();
-            done();
-        }, DEFAULT_TIMEOUT_BEFORE_ASSERT);
+        postSentinel(worker);
     });
 
     if (!global.NSObject) { // platform is Android
@@ -919,6 +920,13 @@ describe("TNS Workers", () => {
             let messages = [];
             worker.onmessage = msg => {
                 messages.push(msg.data);
+                if (msg.data === "callback" && messages.length > 1) {
+                    worker.postMessage({ eval: `postMessage("3")` });
+                } else if (msg.data === "3") {
+                    worker.terminate();
+                    expect(messages).toEqual([ "callback", "0", "1", "2", "callback", "3" ]);
+                    done();
+                }
             };
 
             worker.postMessage({ eval: `
@@ -936,15 +944,6 @@ describe("TNS Workers", () => {
             for (var i = 0; i < 3; i++) {
                 worker.postMessage({ eval: `postMessage("${i}")` });
             }
-
-            setTimeout(() => {
-                worker.postMessage({ eval: `postMessage("3")` });
-                setTimeout(() => {
-                    worker.terminate();
-                    expect(messages).toEqual([ "callback", "0", "1", "2", "callback", "3" ]);
-                    done();
-                }, 100);
-            }, 1000);
         });
 
         it("Worker should marshal callbacks on the same thread that the native block was invoked on", (done) => {
@@ -958,19 +957,13 @@ describe("TNS Workers", () => {
             };
 
             worker.postMessage({ eval: `
-                let sessionConfig = NSURLSessionConfiguration.defaultSessionConfiguration;
-                let queue = NSOperationQueue.mainQueue;
-                let session = NSURLSession.sessionWithConfigurationDelegateDelegateQueue(sessionConfig, null, queue);
-                let request = NSMutableURLRequest.requestWithURL(NSURL.URLWithString("https://google.com"));
-                request.HTTPMethod = "GET";
                 let callingThreadHash = NSThread.currentThread.hash;
-                let task = session.dataTaskWithRequestCompletionHandler(request, function (data, response, error) {
+                NSOperationQueue.mainQueue.addOperationWithBlock(function () {
                     self.postMessage({
                         callingThreadHash: callingThreadHash,
                         callbackThreadHash: NSThread.currentThread.hash
                     });
                 });
-                task.resume();
             ` });
         });
 

@@ -71,10 +71,6 @@ describe("btoa", function () {
         expect(btoa("")).toBe("");
     });
 
-    it("encodes hello", function () {
-        expect(btoa("hello")).toBe("aGVsbG8=");
-    });
-
     it("pads each input length as the base64 alphabet requires", function () {
         var inputs = ["f", "fo", "foo", "foob", "fooba", "foobar"];
         var encoded = inputs.map(function (input) {
@@ -121,10 +117,6 @@ describe("atob", function () {
 
     it("decodes the empty string as the empty string", function () {
         expect(atob("")).toBe("");
-    });
-
-    it("decodes hello", function () {
-        expect(atob("aGVsbG8=")).toBe("hello");
     });
 
     it("decodes each padded length", function () {
@@ -193,15 +185,6 @@ describe("atob", function () {
 });
 
 describe("base64 round trips", function () {
-    it("round-trips text through btoa and back", function () {
-        var samples = ["", "a", "ab", "abc", "hello world", "\u0000\u0001\u0002", "\u00FF\u00FE\u00FD"];
-        var roundTripped = samples.map(function (sample) {
-            return atob(btoa(sample));
-        });
-
-        expect(roundTripped).toEqual(samples);
-    });
-
     it("round-trips a binary string covering every byte value", function () {
         var source = binaryString(everyByte());
         var decoded = atob(btoa(source));

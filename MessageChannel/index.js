@@ -197,15 +197,11 @@ describe(module.id, function () {
             var channel = new MessageChannel();
             channel.port1.postMessage("queued");
             setTimeout(function () {
-                var got = [];
                 channel.port2.addEventListener("message", function (event) {
-                    got.push(event.data);
-                });
-                setTimeout(function () {
-                    expect(got).toEqual(["queued"]);
+                    expect(event.data).toBe("queued");
                     closeAll(channel.port1, channel.port2);
                     done();
-                }, TICK);
+                });
             }, TICK);
         });
 
@@ -230,16 +226,12 @@ describe(module.id, function () {
             setTimeout(function () {
                 channel.port2.onmessage = null;
                 setTimeout(function () {
-                    var got = [];
                     channel.port2.onmessage = function (event) {
-                        got.push(event.data);
-                    };
-                    channel.port1.postMessage("kept");
-                    setTimeout(function () {
-                        expect(got).toEqual(["kept"]);
+                        expect(event.data).toBe("kept");
                         closeAll(channel.port1, channel.port2);
                         done();
-                    }, TICK);
+                    };
+                    channel.port1.postMessage("kept");
                 }, SETTLE);
             }, TICK);
         });
@@ -260,12 +252,12 @@ describe(module.id, function () {
                 channel.port1.postMessage("queued");
                 setTimeout(function () {
                     expect(got).toEqual([]);
-                    channel.port2.onmessage = function (event) { got.push(event.data); };
-                    setTimeout(function () {
+                    channel.port2.onmessage = function (event) {
+                        got.push(event.data);
                         expect(got).toEqual(["queued"]);
                         closeAll(channel.port1, channel.port2);
                         done();
-                    }, TICK);
+                    };
                 }, SETTLE);
             }, SETTLE);
         });
@@ -275,64 +267,66 @@ describe(module.id, function () {
             channel.port1.postMessage("first");
             channel.port2.start();
             setTimeout(function () {
-                var got = [];
                 channel.port2.addEventListener("message", function (event) {
-                    got.push(event.data);
-                });
-                channel.port1.postMessage("second");
-                setTimeout(function () {
                     // "first" was delivered while nothing was listening.
-                    expect(got).toEqual(["second"]);
+                    expect(event.data).toBe("second");
                     closeAll(channel.port1, channel.port2);
                     done();
-                }, TICK);
+                });
+                channel.port1.postMessage("second");
             }, SETTLE);
         });
 
         it("stops delivering when the last message listener goes and resumes when one returns", function (done) {
             var channel = new MessageChannel();
             var got = [];
-            var handler = function (event) { got.push(event.data); };
+            var handler = function (event) {
+                got.push(event.data);
+                if (got.length === 1) {
+                    // Outside the dispatch of 1, so the drain delivering it is over.
+                    setTimeout(function () {
+                        // Clearing the handler leaves its slot registered but inert,
+                        // which takes the port's listener count back to zero.
+                        channel.port2.onmessage = null;
+                        channel.port1.postMessage(2);
+                        setTimeout(function () {
+                            expect(got).toEqual([1]);
+                            channel.port2.onmessage = handler;
+                        }, SETTLE);
+                    }, 0);
+                } else {
+                    expect(got).toEqual([1, 2]);
+                    closeAll(channel.port1, channel.port2);
+                    done();
+                }
+            };
             channel.port2.onmessage = handler;
             channel.port1.postMessage(1);
-            setTimeout(function () {
-                expect(got).toEqual([1]);
-                // Clearing the handler leaves its slot registered but inert,
-                // which takes the port's listener count back to zero.
-                channel.port2.onmessage = null;
-                channel.port1.postMessage(2);
-                setTimeout(function () {
-                    expect(got).toEqual([1]);
-                    channel.port2.onmessage = handler;
-                    setTimeout(function () {
-                        expect(got).toEqual([1, 2]);
-                        closeAll(channel.port1, channel.port2);
-                        done();
-                    }, TICK);
-                }, SETTLE);
-            }, TICK);
         });
 
         it("stops delivering when the last addEventListener registration is removed", function (done) {
             var channel = new MessageChannel();
             var got = [];
-            var handler = function (event) { got.push(event.data); };
+            var handler = function (event) {
+                got.push(event.data);
+                if (got.length === 1) {
+                    // Outside the dispatch of 1, so the drain delivering it is over.
+                    setTimeout(function () {
+                        channel.port2.removeEventListener("message", handler);
+                        channel.port1.postMessage(2);
+                        setTimeout(function () {
+                            expect(got).toEqual([1]);
+                            channel.port2.addEventListener("message", handler);
+                        }, SETTLE);
+                    }, 0);
+                } else {
+                    expect(got).toEqual([1, 2]);
+                    closeAll(channel.port1, channel.port2);
+                    done();
+                }
+            };
             channel.port2.addEventListener("message", handler);
             channel.port1.postMessage(1);
-            setTimeout(function () {
-                expect(got).toEqual([1]);
-                channel.port2.removeEventListener("message", handler);
-                channel.port1.postMessage(2);
-                setTimeout(function () {
-                    expect(got).toEqual([1]);
-                    channel.port2.addEventListener("message", handler);
-                    setTimeout(function () {
-                        expect(got).toEqual([1, 2]);
-                        closeAll(channel.port1, channel.port2);
-                        done();
-                    }, TICK);
-                }, SETTLE);
-            }, TICK);
         });
     });
 
@@ -400,11 +394,10 @@ describe(module.id, function () {
             // The closing port learns synchronously; the sibling's close is
             // queued behind whatever it had already been sent.
             expect(seen).toEqual(["port1"]);
-            setTimeout(function () {
+            channel.port2.addEventListener("close", function () {
                 expect(seen).toEqual(["port1", "port2"]);
-                closeAll(channel.port2);
                 done();
-            }, SETTLE);
+            });
         });
 
         it("dispatches an Event of type close", function () {
@@ -439,26 +432,21 @@ describe(module.id, function () {
 
         it("closes a never-started port when its sibling goes away", function (done) {
             var channel = new MessageChannel();
-            var closed = false;
-            channel.port2.addEventListener("close", function () { closed = true; });
+            channel.port2.addEventListener("close", function () { done(); });
             channel.port1.close();
-            setTimeout(function () {
-                expect(closed).toBe(true);
-                done();
-            }, SETTLE);
         });
 
         it("makes postMessage on a closed port a silent no-op", function (done) {
             var channel = new MessageChannel();
             var got = [];
             channel.port2.onmessage = function (event) { got.push(event.data); };
+            // The sibling's close sentinel is queued behind anything it was sent.
+            channel.port2.addEventListener("close", function () {
+                expect(got).toEqual([]);
+                done();
+            });
             channel.port1.close();
             expect(function () { channel.port1.postMessage("ignored"); }).not.toThrow();
-            setTimeout(function () {
-                expect(got).toEqual([]);
-                closeAll(channel.port2);
-                done();
-            }, SETTLE);
         });
 
         it("still validates the transfer list on a closed port", function () {
@@ -608,15 +596,17 @@ describe(module.id, function () {
             var outer = new MessageChannel();
             var inner = new MessageChannel();
 
+            // A message from the detached wrapper could only reach its sibling,
+            // and would be queued there ahead of the sentinel posted below.
+            inner.port1.onmessage = function (inner_event) {
+                expect(inner_event.data).toBe("sentinel");
+                closeAll(outer.port1, outer.port2, inner.port1, adopted);
+                done();
+            };
+            var adopted = null;
             outer.port2.onmessage = function (event) {
-                var adopted = event.ports[0];
-                var got = [];
-                adopted.onmessage = function (inner_event) { got.push(inner_event.data); };
-                setTimeout(function () {
-                    expect(got).toEqual([]);
-                    closeAll(outer.port1, outer.port2, inner.port1, adopted);
-                    done();
-                }, SETTLE);
+                adopted = event.ports[0];
+                adopted.postMessage("sentinel");
             };
             outer.port1.postMessage({ port: inner.port2 }, [inner.port2]);
             // Already handed over: the wrapper is still a MessagePort but it
@@ -720,12 +710,14 @@ describe(module.id, function () {
             channel.port1.postMessage("drained");
             setTimeout(function () {
                 expect(receiveMessageOnPort(channel.port2)).toEqual({ message: "drained" });
-                channel.port2.onmessage = function (event) { got.push(event.data); };
-                setTimeout(function () {
-                    expect(got).toEqual([]);
+                // Queue order: a "drained" left behind would arrive first.
+                channel.port2.onmessage = function (event) {
+                    got.push(event.data);
+                    expect(got).toEqual(["sentinel"]);
                     closeAll(channel.port1, channel.port2);
                     done();
-                }, SETTLE);
+                };
+                channel.port1.postMessage("sentinel");
             }, TICK);
         });
 

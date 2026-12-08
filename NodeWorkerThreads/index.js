@@ -37,7 +37,6 @@ var globalObject = typeof globalThis !== "undefined" ? globalThis : global;
 var hasPlatformWorker = typeof globalObject.Worker === "function";
 var hasStructuredClone = typeof globalObject.structuredClone === "function";
 
-var DEFAULT_TIMEOUT_BEFORE_ASSERT = globalObject.NSObject ? 1000 : 4000;
 // Below the per-spec jasmine timeout, so a worker that never answers fails one
 // spec's assertions instead of timing out every spec that waits on it.
 var WORKER_REPORT_TIMEOUT = 5000;
@@ -230,19 +229,14 @@ describe(module.id, function () {
             setTimeout(function () {
                 expect(wt.receiveMessageOnPort(channel.port2).message).toBe("first");
 
-                var delivered = [];
+                // A port delivers in queue order, so a "first" left in the
+                // queue would arrive before "second" does.
                 channel.port2.onmessage = function (event) {
-                    delivered.push(event.data);
-                };
-
-                // Waits out delivery rather than racing it: the assertion is
-                // that "first" never arrives, which has no callback of its own.
-                setTimeout(function () {
-                    expect(delivered).toEqual(["second"]);
+                    expect(event.data).toBe("second");
                     channel.port1.close();
                     channel.port2.close();
                     done();
-                }, DEFAULT_TIMEOUT_BEFORE_ASSERT);
+                };
             }, 0);
         });
     });

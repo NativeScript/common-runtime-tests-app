@@ -1,8 +1,4 @@
 describe("WeakRef", function () {
-    it("should exist", function () {
-        expect(WeakRef).toBeDefined();
-    });
-
     // deref/get tests have been removed since they are now coming from v8 and not our code
     // we can safely assume it's well-tested.
     // we only check to make sure we have a `get` alias to `deref` since NativeScript

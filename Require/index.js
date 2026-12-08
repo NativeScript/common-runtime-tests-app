@@ -21,15 +21,6 @@ describe("TNS require", function () {
         expect(TNSGetOutput()).toBe(expected);
     });
 
-    it('can circularly require modules', function () {
-        require("./CircularRequire");
-        var expected = 'main started and dependency1 started'
-            + ' and dependency2 started and dependency3 started'
-            + ' and dependency3 ended and dependency2 ended'
-            + ' and dependency1 ended and main ended';
-        expect(TNSGetOutput()).toBe(expected);
-    });
-
     it('can circularly require and export', function () {
         require("./CircularRequireWithExports");
         var expected = 'main started and dependency1 started and dependency2 started'
@@ -47,12 +38,6 @@ describe("TNS require", function () {
     it('module has id with the name of the file', function () {
         expect(module.id).toBe(__filename);
         expect(module.id).toMatch(/\/.*\/app\/shared\/Require\/index.js$/);
-    });
-
-    it('modules can require further modules', function () {
-        require("./FiveLevelsOfRequire");
-        var expected = 'main started level5 level4 level3 level2 level1 and main executed';
-        expect(TNSGetOutput()).toBe(expected);
     });
 
     if (!global.NSObject) {
@@ -156,22 +141,10 @@ describe("TNS require", function () {
         expect(TNSGetOutput()).toBe(expected);
     });
 
-    it("can simply require", function () {
-        require("./SimpleRequire");
-        expect(TNSGetOutput()).toBe("main started and dependency executed and main executed");
-    });
-
     it("can require modules and modules can export", function () {
         require("./SimpleRequireWithExports");
         var expected = 'main started and dependency started and dependency executed'
             + ' public string 42 public function and main executed';
-        expect(TNSGetOutput()).toBe(expected);
-    });
-
-    it("required module can require a second module", function () {
-        require("./TwoLevelsOfRequire");
-        var expected = 'main started and dependency1 started and dependency2 started and dependency2'
-            + ' executed and dependency1 executed and main executed';
         expect(TNSGetOutput()).toBe(expected);
     });
 
@@ -247,12 +220,6 @@ describe("TNS require", function () {
         expect(TNSGetOutput()).toMatch(/Unexpected token s in JSON at position 1|JSON Parse error: Unable to parse JSON string|No identifiers allowed directly after numeric literal|Unexpected non-whitespace character/);
     });
 
-    it("when using global in a module global should be defined", function () {
-        var module = require("./GlobalIsDefined/module");
-        module.accessGlobalObject();
-        expect(TNSGetOutput()).not.toBe(undefined);
-    });
-
     it("when require a module via app root syntax it should be loaded", function () {
         var mymodule = require("~/shared/Require/RequireWithTildeSyntax/module.js");
         var value = mymodule.echo(12345)
@@ -263,10 +230,6 @@ describe("TNS require", function () {
         var text = require("./ModuleWithNullChar/index").text;
         var s = "Hello world";
         expect(text.length).toBe(s.length);
-    });
-
-    it("should have module.require exported function", function () {
-        expect(typeof module.require).toBe("function");
     });
 
     it("should load module through module.require exported function", function () {

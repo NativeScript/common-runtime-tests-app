@@ -136,38 +136,45 @@ describe(module.id, function () {
         sender.postMessage("hello");
     });
 
+    // Each channel receives in posting order, so once a sentinel posted after
+    // "hello" reaches a channel, any "hello" bound for it has arrived too.
+
     it("does not deliver back to the sender", function (done) {
         var name = uniqueName();
         var sender = openChannel(name);
         var receiver = openChannel(name);
-        var senderCount = 0;
-        var receiverCount = 0;
+        var sentinel = openChannel(name);
+        var senderGot = [];
+        var receiverGot = [];
 
-        sender.onmessage = function () { senderCount++; };
-        receiver.onmessage = function () { receiverCount++; };
+        function check() {
+            if (senderGot.indexOf("sentinel") === -1 || receiverGot.indexOf("sentinel") === -1) {
+                return;
+            }
+            expect(receiverGot).toEqual(["hello", "sentinel"]);
+            expect(senderGot).toEqual(["sentinel"]);
+            done();
+        }
+        sender.onmessage = function (event) { senderGot.push(event.data); check(); };
+        receiver.onmessage = function (event) { receiverGot.push(event.data); check(); };
 
         sender.postMessage("hello");
-
-        setTimeout(function () {
-            expect(receiverCount).toBe(1);
-            expect(senderCount).toBe(0);
-            done();
-        }, DEFAULT_TIMEOUT_BEFORE_ASSERT);
+        sentinel.postMessage("sentinel");
     });
 
     it("does not deliver to a channel of a different name", function (done) {
         var sender = openChannel(uniqueName());
-        var stranger = openChannel(uniqueName());
-        var count = 0;
+        var strangerName = uniqueName();
+        var stranger = openChannel(strangerName);
+        var sentinel = openChannel(strangerName);
 
-        stranger.onmessage = function () { count++; };
+        stranger.onmessage = function (event) {
+            expect(event.data).toBe("sentinel");
+            done();
+        };
 
         sender.postMessage("hello");
-
-        setTimeout(function () {
-            expect(count).toBe(0);
-            done();
-        }, DEFAULT_TIMEOUT_BEFORE_ASSERT);
+        sentinel.postMessage("sentinel");
     });
 
     it("fans one message out to every other channel in the group", function (done) {
